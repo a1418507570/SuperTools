@@ -728,4 +728,47 @@ struct CaptureRedesignTests {
         controller.undo()
         #expect(controller.selection == currentRect)
     }
+
+    @Test func testRepeatedCustomLastSelectionKeyPreservesAnnotationsAndUndo() throws {
+        let (defaults, suite) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let display = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let frame = DisplayFrame(frame: display, image: try makeTestImage(width: 1000, height: 800))
+        let previousRect = CGRect(x: 80, y: 90, width: 260, height: 180)
+        let controller = OverlayWindowController(prepareUI: false, defaults: defaults)
+        controller.onSave = { _ in }
+        controller.seedForTesting(frames: [frame], selection: previousRect)
+        controller.save()
+        #expect(controller.lastSelection == previousRect)
+
+        controller.seedForTesting(frames: [frame])
+        controller.lastSelectionKey = ActionKey(keyCode: 35, modifiers: 0) // P
+        #expect(controller.handleLastSelectionKey())
+        #expect(controller.selection == previousRect)
+
+        controller.tool = .mosaic
+        controller.begin(at: CGPoint(x: 100, y: 110))
+        controller.end(at: CGPoint(x: 180, y: 160))
+        controller.tool = .rectangle
+        controller.begin(at: CGPoint(x: 200, y: 150))
+        controller.end(at: CGPoint(x: 300, y: 240))
+        let originalRects = controller.annotations.map(\.rect)
+        try #require(controller.annotations.count == 2)
+
+        // Repeating the shortcut without changing the region must do nothing.
+        #expect(!controller.handleLastSelectionKey())
+        #expect(controller.selection == previousRect)
+        #expect(controller.tool == .rectangle)
+        #expect(controller.annotations.map(\.kind) == [.mosaic, .rectangle])
+        #expect(controller.annotations.map(\.rect) == originalRects)
+
+        // Regular undo still peels the two annotations with no phantom snapshot.
+        controller.undo()
+        #expect(controller.annotations.map(\.kind) == [.mosaic])
+        controller.undo()
+        #expect(controller.annotations.isEmpty)
+        #expect(controller.selection == previousRect)
+        #expect(!controller.canUndo)
+    }
 }

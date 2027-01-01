@@ -646,7 +646,10 @@ public final class OverlayWindowController {
             Diagnostics.log("overlay: last selection outside current desktop")
             return false
         }
-        if !selection.isNull, selection != restored {
+        // Restoring the active rectangle is a no-op. Keep its annotations
+        // (including mosaic redactions), tool and undo history intact.
+        guard selection != restored else { return false }
+        if !selection.isNull {
             pushUndoSnapshot()
         }
         annotations.removeAll()
