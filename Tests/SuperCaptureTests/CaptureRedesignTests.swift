@@ -47,6 +47,66 @@ struct CaptureRedesignTests {
         return try #require(context.makeImage())
     }
 
+    @Test func testConfirmHighlightedFullScreenOnRetinaDisplay() throws {
+        let retina = CGRect(x: -1920, y: 0, width: 1920, height: 1080)
+        let primary = CGRect(x: 0, y: 0, width: 1280, height: 720)
+        let (defaults, suite) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = OverlayWindowController(prepareUI: false, defaults: defaults)
+        controller.seedForTesting(frames: [
+            DisplayFrame(frame: primary, image: try makeTestImage(width: 1280, height: 720)),
+            DisplayFrame(frame: retina, image: try makeTestImage(width: 3840, height: 2160))
+        ], windowTargets: [retina])
+        var captured: CGImage?
+        controller.onCapture = { image, textOnly in
+            #expect(!textOnly)
+            captured = image
+        }
+        controller.onError = { Issue.record($0) }
+
+        controller.hover(at: CGPoint(x: -100, y: 100))
+        #expect(controller.selection.isNull)
+        #expect(controller.hoverWindow == retina)
+        controller.confirm(textOnly: false)
+
+        #expect(captured?.width == 3840)
+        #expect(captured?.height == 2160)
+        #expect(!controller.isPresented)
+        #expect(controller.lastSelection == retina)
+        #expect(OverlayWindowController.storedLastSelection(defaults: defaults) == retina)
+    }
+
+    @Test func testConfirmWithoutTargetKeepsOverlayReadyForFullScreenDrag() throws {
+        let display = CGRect(x: 0, y: 0, width: 200, height: 100)
+        let (defaults, suite) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let previous = CGRect(x: 20, y: 10, width: 80, height: 40)
+        let controller = OverlayWindowController(prepareUI: false, defaults: defaults)
+        let frame = DisplayFrame(frame: display, image: try makeTestImage(width: 200, height: 100))
+        controller.onSave = { _ in }
+        controller.seedForTesting(frames: [frame], selection: previous)
+        controller.save()
+        #expect(controller.lastSelection == previous)
+        controller.seedForTesting(frames: [frame])
+        var captured: CGImage?
+        controller.onCapture = { image, _ in captured = image }
+        controller.onError = { Issue.record($0) }
+
+        controller.confirm(textOnly: false)
+        #expect(captured == nil)
+        #expect(controller.isPresented)
+        #expect(controller.lastSelection == previous)
+        #expect(OverlayWindowController.storedLastSelection(defaults: defaults) == previous)
+
+        controller.begin(at: CGPoint(x: 200, y: 100))
+        controller.end(at: .zero)
+        #expect(controller.selection == display)
+        controller.confirm(textOnly: false)
+        #expect(captured?.width == 200)
+        #expect(captured?.height == 100)
+        #expect(controller.lastSelection == display)
+    }
+
     // MARK: - P0: Re-selection undo stack
 
     @Test func testReselectOutsideRestoresSelectionAndAllAnnotationsInOneUndo() throws {
